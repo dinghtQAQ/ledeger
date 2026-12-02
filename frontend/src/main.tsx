@@ -258,7 +258,7 @@ function NetWorthChart({ summary }: { summary: NetWorthSummary }) {
 		setTooltipPosition({ x, y });
 	}
 
-	function showPointAtCoordinates(index: number, element: HTMLElement) {
+	function showPointAtIndex(index: number, element: HTMLElement) {
 		const coordinate = coordinates[index];
 		if (!coordinate) return;
 		const rect = element.getBoundingClientRect();
@@ -291,7 +291,7 @@ function NetWorthChart({ summary }: { summary: NetWorthSummary }) {
 		if (event.key === 'End') nextIndex = coordinates.length - 1;
 		if (nextIndex === null) return;
 		event.preventDefault();
-		showPointAtCoordinates(nextIndex, event.currentTarget);
+		showPointAtIndex(nextIndex, event.currentTarget);
 	}
 
 	if (!summary.points.length) return <p className="muted net-worth-empty">暂无可展示的净资产数据</p>;
@@ -305,7 +305,7 @@ function NetWorthChart({ summary }: { summary: NetWorthSummary }) {
 		onPointerMove={handlePointerMove}
 		onPointerLeave={() => setActiveIndex(null)}
 		onKeyDown={handleKeyDown}
-		onFocus={(event) => showPointAtCoordinates(coordinates.length - 1, event.currentTarget)}
+		onFocus={(event) => showPointAtIndex(coordinates.length - 1, event.currentTarget)}
 		onBlur={() => setActiveIndex(null)}
 	>
 		<svg className="net-worth-svg" viewBox={`0 0 ${NET_WORTH_CHART_WIDTH} ${NET_WORTH_CHART_HEIGHT}`} aria-hidden="true">
@@ -869,7 +869,11 @@ function AnalyticsPreview() {
 	const pieTotal = pieItems.reduce((sum, item) => sum + Number(item.amount), 0);
 	const detailsFor = (item: AnalyticsItem) => item.id === null ? [] : fineDetailsByParent.get(item.id) ?? [];
 	const netWorthChange = Number(netWorth?.change ?? 0);
-	const netWorthChangeLabel = netWorthChange === 0 ? '持平' : `${netWorthChange > 0 ? '↑' : '↓'} ${formatLedgerAmount((netWorth?.change ?? '0').replace(/^-/, ''))}`;
+	const netWorthChangeAmount = formatLedgerAmount((netWorth?.change ?? '0').replace(/^-/, ''));
+	const netWorthChangeLabel = netWorthChange === 0 || netWorthChangeAmount === '0.000'
+		? '持平'
+		: `${netWorthChange > 0 ? '↑' : '↓'} ${netWorthChangeAmount}`;
+	const netWorthChangeClass = netWorthChangeLabel === '持平' ? 'muted' : netWorthChange > 0 ? 'amount-income' : 'amount-expense';
 	let pieCursor = 0;
 	return <section className="overview">
 		<div className="analysis-range"><div><p className="eyebrow">{rangeMode === 'custom' ? 'CUSTOM DATE RANGE' : cycleOffset === 0 ? 'CURRENT WAGE CYCLE' : cycleOffset < 0 ? 'PREVIOUS WAGE CYCLE' : 'NEXT WAGE CYCLE'}</p><h2>{range.start} 至 {displayedEnd}</h2></div><span className="muted">时区：{settings.timezone}</span></div>
@@ -886,7 +890,7 @@ function AnalyticsPreview() {
 				<div className="net-worth-head">
 					<strong className="net-worth-value">{formatLedgerAmount(netWorth.currentBalance)}</strong>
 					<div className="net-worth-delta">
-						<span className={netWorthChange >= 0 ? 'amount-income' : 'amount-expense'}>{netWorthChangeLabel}</span>
+						<span className={netWorthChangeClass}>{netWorthChangeLabel}</span>
 						{netWorth.changePercent !== null && <span className="muted">({netWorth.changePercent}%)</span>}
 						<span className="muted">较上周期</span>
 					</div>

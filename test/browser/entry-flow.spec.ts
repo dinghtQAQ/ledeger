@@ -165,14 +165,16 @@ test.describe('分析层级与范围导航', () => {
 		});
 		await login(page);
 		await expect(page.getByRole('heading', { name: '净资产' })).toBeVisible();
-		await expect(page.locator('.net-worth-value')).toHaveText('145.000');
-		await expect(page.locator('.net-worth-delta')).toContainText('↑ 25.000');
-		await expect(page.locator('.net-worth-delta')).toContainText('20.8%');
-		await expect(page.locator('.net-worth-axis span')).toHaveCount(5);
+		await expect(page.getByText('145.000', { exact: true })).toBeVisible();
+		await expect(page.getByText('↑ 25.000', { exact: true })).toBeVisible();
+		await expect(page.getByText('(20.8%)', { exact: true })).toBeVisible();
+		for (const label of ['4月20日', '5月20日', '6月20日', '7月20日', '8月20日']) {
+			await expect(page.getByText(label, { exact: true })).toBeVisible();
+		}
 		const chart = page.getByRole('img', { name: /净资产趋势/ });
 		await expect(chart).toBeVisible();
 		await chart.hover({ position: { x: 20, y: 40 } });
-		await expect(page.locator('.net-worth-tooltip')).toBeVisible();
+		await expect(page.getByText('截至当日累计', { exact: true })).toBeVisible();
 	});
 
 	test('粗类柱体和饼图悬停时显示细类明细', async ({ page }) => {

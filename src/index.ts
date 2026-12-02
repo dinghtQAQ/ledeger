@@ -123,6 +123,7 @@ const SESSION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 const LOGIN_WINDOW_MS = 60_000;
 const LOGIN_FAILURE_LIMIT = 5;
 const loginFailures = new Map<string, { count: number; resetAt: number }>();
+const ANALYTICS_VALID_WHERE = "type IN ('income', 'expense') AND is_reversal = 0 AND reversal_of IS NULL AND reversed_at IS NULL";
 
 const app = new OpenAPIHono<{ Bindings: LedgerEnv }>({
 	defaultHook: (result, c) => {
@@ -131,6 +132,13 @@ const app = new OpenAPIHono<{ Bindings: LedgerEnv }>({
 });
 
 const now = () => new Date().toISOString();
+
+function roundedRatio(numerator: bigint, denominator: bigint): bigint {
+	const negative = numerator < 0n;
+	const absoluteNumerator = negative ? -numerator : numerator;
+	const rounded = (absoluteNumerator + denominator / 2n) / denominator;
+	return negative ? -rounded : rounded;
+}
 
 type AuthState = { authenticated: boolean; source: 'bearer' | 'session' | 'none'; expiresAt?: string };
 type SessionRow = { token_hash: string; created_at: string; expires_at: string; last_seen_at: string };
@@ -804,11 +812,10 @@ registerOpenApi(analyticsSummaryRoute, async (c: LedgerContext) => {
 	const timezone = c.env.LEDGER_TIMEZONE || 'Asia/Shanghai';
 	const fromUtc = localDateToUtc(query.from, timezone);
 	const toUtc = localDateToUtc(query.to, timezone);
-	const validWhere = "type IN ('income', 'expense') AND is_reversal = 0 AND reversal_of IS NULL AND reversed_at IS NULL";
-	const rows = await c.env.DB.prepare(`SELECT type, amount_units, category_id, subcategory_id FROM entries WHERE ${validWhere}`).all<{
+	const rows = await c.env.DB.prepare(`SELECT type, amount_units, category_id, subcategory_id FROM entries WHERE ${ANALYTICS_VALID_WHERE}`).all<{
 		type: 'income' | 'expense'; amount_units: string; category_id: number | null; subcategory_id: number | null;
 	}>();
-	const periodRows = await c.env.DB.prepare(`SELECT type, amount_units, category_id, subcategory_id FROM entries WHERE ${validWhere} AND occurred_at >= ? AND occurred_at < ?`)
+	const periodRows = await c.env.DB.prepare(`SELECT type, amount_units, category_id, subcategory_id FROM entries WHERE ${ANALYTICS_VALID_WHERE} AND occurred_at >= ? AND occurred_at < ?`)
 		.bind(fromUtc, toUtc).all<{
 			type: 'income' | 'expense'; amount_units: string; category_id: number | null; subcategory_id: number | null;
 		}>();
@@ -892,8 +899,7 @@ registerOpenApi(netWorthRoute, async (c: LedgerContext) => {
 	const from = cycleStarts[0];
 	const fromUtc = localDateToUtc(from, timezone);
 	const toUtc = localDateToUtc(shiftCalendarDate(anchor, 1), timezone);
-	const validWhere = "type IN ('income', 'expense') AND is_reversal = 0 AND reversal_of IS NULL AND reversed_at IS NULL";
-	const rows = await c.env.DB.prepare(`SELECT type, amount_units, occurred_at FROM entries WHERE ${validWhere} AND occurred_at < ?`)
+	const rows = await c.env.DB.prepare(`SELECT type, amount_units, occurred_at FROM entries WHERE ${ANALYTICS_VALID_WHERE} AND occurred_at < ?`)
 		.bind(toUtc)
 		.all<{ type: 'income' | 'expense'; amount_units: string; occurred_at: string }>();
 
@@ -927,7 +933,7 @@ registerOpenApi(netWorthRoute, async (c: LedgerContext) => {
 	const absolutePreviousUnits = previousUnits < 0n ? -previousUnits : previousUnits;
 	const changePercent = previousUnits === 0n
 		? null
-		: (Number(changeUnits * 1000n / absolutePreviousUnits) / 10).toFixed(1);
+		: (Number(roundedRatio(changeUnits * 1000n, absolutePreviousUnits)) / 10).toFixed(1);
 
 	return c.json({
 		from,

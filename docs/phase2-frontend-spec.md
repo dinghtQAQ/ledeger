@@ -159,6 +159,7 @@ Categories and settings:
 Analytics:
 
 - `GET /analytics/summary?from=YYYY-MM-DD&to=YYYY-MM-DD&level=coarse|fine` is the single summary endpoint for the first release.
+- 后续扩展（ADR 0007）：`GET /analytics/net-worth` 返回最近五个工资周期的每日净资产趋势；横轴固定以当前工资周期为准，向前取四个完整周期。
 - The service interprets `from` inclusively and `to` exclusively. The UI presents custom end dates as inclusive and converts them to the next local calendar day before requesting data.
 - The response contains period income, period ordinary expense, period net amount, whole-ledger current balance, and category items containing amount, display amount, and count.
 - Fine-level items include their parent coarse category ID and name.
@@ -179,6 +180,7 @@ Analytics:
 - Login success navigates to `/analytics`.
 - Unauthenticated access to protected routes navigates to `/login`.
 - The analytics page shows period income, period ordinary expense, period net amount, and whole-ledger current balance.
+- The analytics page shows a net worth trend for the current wage cycle and the four preceding cycles, with a daily cumulative balance and a comparison against the previous cycle end.
 - The analytics page provides previous-cycle, current-cycle, next-cycle, and custom-range controls.
 - The expense chart provides a coarse/fine toggle and displays amount and count per item.
 - The entries page shows all records, including reversal relationships, and uses “load more” for cursor pagination.
