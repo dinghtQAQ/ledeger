@@ -25,9 +25,9 @@ const TEST_ENV = {
 	LEDGER_TIMEZONE: 'Asia/Shanghai',
 };
 
-async function request(path: string, init: RequestInit = {}) {
+async function request(path: string, init: RequestInit = {}, timezone = TEST_ENV.LEDGER_TIMEZONE) {
 	const ctx = createExecutionContext();
-	const response = await worker.fetch(new IncomingRequest(`https://example.com${path}`, init as any), TEST_ENV, ctx);
+	const response = await worker.fetch(new IncomingRequest(`https://example.com${path}`, init as any), { ...TEST_ENV, LEDGER_TIMEZONE: timezone }, ctx);
 	await waitOnExecutionContext(ctx);
 	return response;
 }
@@ -682,7 +682,9 @@ describe('Hono worker', () => {
 		expect(response.status).toBe(400);
 	});
 
-	it('builds a five-cycle net worth series anchored to the requested date', async () => {
+	it('builds a five-cycle net worth series anchored to the current local date', async ({ onTestFinished }) => {
+		onTestFinished(() => { vi.useRealTimers(); });
+		vi.setSystemTime(new Date('2026-09-01T16:30:00Z'));
 		await createEntry({ type: 'income', amount: '100', occurredAt: '2026-03-19T08:00:00+08:00', category: null, categoryId: null }, 'net-worth-opening');
 		await createEntry({ type: 'expense', amount: '10', occurredAt: '2026-03-20T08:00:00+08:00', category: null, categoryId: 2 }, 'net-worth-first-cycle');
 		await createEntry({ type: 'income', amount: '50', occurredAt: '2026-04-21T08:00:00+08:00', category: null, categoryId: null }, 'net-worth-april');
@@ -692,7 +694,7 @@ describe('Hono worker', () => {
 		await createEntry({ type: 'income', amount: '999', occurredAt: '2026-09-03T08:00:00+08:00', category: null, categoryId: null }, 'net-worth-future');
 		await insertLegacyDueExpense('net-worth-due-expense');
 
-		const response = await request('/analytics/net-worth?anchor=2026-09-02', { headers: { Authorization: 'Bearer test-key' } });
+		const response = await request('/analytics/net-worth', { headers: { Authorization: 'Bearer test-key' } });
 		expect(response.status).toBe(200);
 		const body = await response.json<any>();
 		const point = (date: string) => body.points.find((candidate: any) => candidate.date === date);
@@ -722,8 +724,32 @@ describe('Hono worker', () => {
 		expect(point('2026-09-03')).toBeUndefined();
 	});
 
-	it('rejects an invalid net worth anchor date', async () => {
-		const response = await request('/analytics/net-worth?anchor=2026-02-30', { headers: { Authorization: 'Bearer test-key' } });
-		expect(response.status).toBe(400);
+	it.each([
+		'/analytics/net-worth',
+		'/analytics/summary?from=2026-09-01&to=2026-09-02&level=coarse',
+	])('requires authentication to read %s', async (path) => {
+		const response = await request(path);
+		expect(response.status).toBe(403);
+	});
+
+	it('keeps net worth balances on the correct local dates around a daylight saving change', async ({ onTestFinished }) => {
+		onTestFinished(() => { vi.useRealTimers(); });
+		await env.DB.prepare('UPDATE ledger_settings SET payday_day = 4 WHERE id = 1').run();
+		await createEntry({ type: 'income', amount: '100', occurredAt: '2026-10-03T23:30:00+10:00', categoryId: null });
+		await createEntry({ type: 'income', amount: '20', occurredAt: '2026-10-04T00:00:00+10:00', categoryId: null });
+		const auth = { headers: { Authorization: 'Bearer test-key' } };
+		vi.setSystemTime(new Date('2026-10-03T23:45:00+10:00'));
+		const closing = await request('/analytics/net-worth', auth, 'Australia/Sydney');
+		expect(closing.status).toBe(200);
+		expect(await closing.json()).toMatchObject({ to: '2026-10-03', currentBalance: '100' });
+
+		vi.setSystemTime(new Date('2027-02-04T00:00:00+11:00'));
+		const opening = await request('/analytics/net-worth', auth, 'Australia/Sydney');
+		expect(opening.status).toBe(200);
+		expect(await opening.json()).toMatchObject({
+			from: '2026-10-04',
+			currentBalance: '120',
+			points: expect.arrayContaining([{ date: '2026-10-04', balance: '120' }]),
+		});
 	});
 });

@@ -22,7 +22,6 @@ import {
 	ledgerSettingsUpdateSchema,
 	analyticsSummaryQuerySchema,
 	analyticsSummarySchema,
-	netWorthQuerySchema,
 	netWorthSummarySchema,
 	idParamSchema,
 	listQuerySchema,
@@ -108,7 +107,6 @@ type ListEntriesQuery = {
 };
 
 type AnalyticsSummaryQuery = { from: string; to: string; level: 'coarse' | 'fine' };
-type NetWorthQuery = { anchor?: string };
 
 const sortMap = {
 	'occurredAt.desc': 'occurred_at DESC, id DESC',
@@ -603,10 +601,8 @@ const netWorthRoute = createRoute({
 	method: 'get',
 	path: '/analytics/net-worth',
 	security: [{ bearerAuth: [] }],
-	request: { query: netWorthQuerySchema },
 	responses: {
 		200: { description: 'Net worth trend', content: { 'application/json': { schema: netWorthSummarySchema } } },
-		400: errorResponse,
 		403: errorResponse,
 	},
 });
@@ -710,7 +706,7 @@ async function protectApi(c: LedgerContext, next: () => Promise<void>) {
 
 app.use('/categories', protectApi);
 app.use('/settings', protectApi);
-app.use('/analytics', protectApi);
+app.use('/analytics/*', protectApi);
 
 app.use('/entries', async (c, next) => {
 	if (c.req.method === 'GET' && acceptsHtml(c) && isSpaRoute(new URL(c.req.url).pathname)) {
@@ -889,30 +885,29 @@ registerOpenApi(analyticsSummaryRoute, async (c: LedgerContext) => {
 });
 
 registerOpenApi(netWorthRoute, async (c: LedgerContext) => {
-	const query = validated<NetWorthQuery>(c, 'query');
 	const timezone = c.env.LEDGER_TIMEZONE || 'Asia/Shanghai';
-	const anchor = query.anchor ?? localDateInTimezone(timezone);
+	const anchor = localDateInTimezone(timezone);
 	const settingsRow = await c.env.DB.prepare('SELECT payday_day FROM ledger_settings WHERE id = 1').first<{ payday_day: number }>();
 	const paydayDay = settingsRow?.payday_day ?? 20;
 	const currentCycleStart = wageCycleStart(anchor, paydayDay);
 	const cycleStarts = Array.from({ length: 5 }, (_, index) => shiftCalendarMonth(currentCycleStart, index - 4));
 	const from = cycleStarts[0];
-	const fromUtc = localDateToUtc(from, timezone);
-	const toUtc = localDateToUtc(shiftCalendarDate(anchor, 1), timezone);
+	const beforeTrendUtc = `${shiftCalendarDate(from, -1)}T00:00:00.000Z`;
+	const afterAnchorUtc = `${shiftCalendarDate(anchor, 2)}T00:00:00.000Z`;
 	const rows = await c.env.DB.prepare(`SELECT type, amount_units, occurred_at FROM entries WHERE ${ANALYTICS_VALID_WHERE} AND occurred_at < ?`)
-		.bind(toUtc)
+		.bind(afterAnchorUtc)
 		.all<{ type: 'income' | 'expense'; amount_units: string; occurred_at: string }>();
 
 	let openingUnits = 0n;
 	const dailyNet = new Map<string, bigint>();
 	for (const row of rows.results) {
+		const date = row.occurred_at < beforeTrendUtc ? null : localDateInTimezone(timezone, new Date(row.occurred_at));
 		const signedUnits = (row.type === 'income' ? 1n : -1n) * BigInt(row.amount_units);
-		if (row.occurred_at < fromUtc) {
+		if (date === null || date < from) {
 			openingUnits += signedUnits;
-			continue;
+		} else if (date <= anchor) {
+			dailyNet.set(date, (dailyNet.get(date) ?? 0n) + signedUnits);
 		}
-		const date = localDateInTimezone(timezone, new Date(row.occurred_at));
-		dailyNet.set(date, (dailyNet.get(date) ?? 0n) + signedUnits);
 	}
 
 	const pointUnits: { date: string; units: bigint }[] = [];

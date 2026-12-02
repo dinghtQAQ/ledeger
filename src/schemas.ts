@@ -155,10 +155,6 @@ export const analyticsSummarySchema = z.object({
 	items: z.array(analyticsItemSchema),
 }).openapi('AnalyticsSummary');
 
-export const netWorthQuerySchema = z.object({
-	anchor: z.string().refine(isCalendarDateString, 'must be a valid calendar date').optional(),
-});
-
 export const netWorthPeriodSchema = z.object({
 	start: z.string(),
 	end: z.string(),
