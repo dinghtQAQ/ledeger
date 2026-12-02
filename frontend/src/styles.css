@@ -52,6 +52,25 @@ nav a.active { color: #1f5c49; border-color: #1f5c49; }
 .analysis-custom-range > div { display: grid; gap: 7px; }
 .analysis-custom-range button { white-space: nowrap; }
 .chart-panel { margin-top: 14px; padding: 24px; border: 1px solid #dfe5df; background: #fffdf9; }
+.net-worth-panel { margin-top: 14px; padding: 24px; border: 1px solid #dfe5df; background: #fffdf9; }
+.net-worth-head { display: flex; justify-content: space-between; align-items: end; gap: 24px; margin: 0 0 16px; }
+.net-worth-value { color: var(--primary); font-size: clamp(34px, 5vw, 48px); line-height: 1.05; letter-spacing: -.03em; }
+.net-worth-delta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 7px; padding-bottom: 4px; font-size: 14px; font-weight: 650; }
+.net-worth-chart { position: relative; outline: none; }
+.net-worth-chart:focus-visible { box-shadow: 0 0 0 3px rgba(111, 155, 184, .22); }
+.net-worth-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.net-worth-area { fill: url(#netWorthGradient); }
+.net-worth-line { fill: none; stroke: var(--primary); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.net-worth-zero { stroke: var(--line); stroke-dasharray: 4 6; vector-effect: non-scaling-stroke; }
+.net-worth-crosshair { stroke: #b9cbd7; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
+.net-worth-active-dot { fill: var(--surface); stroke: var(--primary); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.net-worth-last-dot { fill: var(--primary); }
+.net-worth-axis { position: relative; height: 26px; margin-top: 6px; }
+.net-worth-axis span { position: absolute; top: 0; transform: translateX(-50%); color: var(--muted-ink); font-size: 11px; white-space: nowrap; }
+.net-worth-axis span.first { transform: none; }
+.net-worth-axis span.current { color: var(--primary); font-weight: 700; }
+.net-worth-tooltip { width: min(220px, 70vw); }
+.net-worth-empty { margin: 0; }
 .chart-visuals { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(240px, .9fr); gap: 32px; align-items: center; }
 .bar-chart-wrap { min-width: 0; }
 .bar-chart { display: grid; grid-template-columns: repeat(7, minmax(70px, 1fr)); gap: 14px; align-items: end; min-height: 270px; padding-top: 16px; }
@@ -146,13 +165,13 @@ nav a.active { color: #1f5c49; border-color: #1f5c49; }
 .entry-form select:disabled, .entry-form input:disabled { color: #8a9891; background: #f1f4f1; cursor: not-allowed; }
 .form-actions { display: flex; justify-content: flex-end; gap: 10px; }
 @media (max-width: 780px) { .settings-grid { grid-template-columns: 1fr; } .fine-create { grid-template-columns: 1fr; align-items: stretch; } .fine-create input, .fine-create select { width: 100%; } }
-@media (max-width: 700px) { .auth-panel { padding: 30px 24px; } .topbar { gap: 16px; padding: 0 20px; } nav { gap: 14px; } nav a { font-size: 13px; } .content { width: min(100% - 40px, 1120px); padding: 38px 0; } .summary-grid { grid-template-columns: repeat(2, 1fr); } .chart-placeholder { min-height: 220px; padding: 22px; } .analysis-range { align-items: flex-start; flex-direction: column; gap: 6px; } .analysis-controls { align-items: stretch; flex-direction: column; } .chart-panel { padding: 18px 12px; } .chart-visuals { grid-template-columns: 1fr; gap: 28px; } .bar-chart-wrap { overflow-x: auto; } .bar-chart { min-width: 620px; } .pie-chart { width: min(220px, 72vw); } .analysis-custom-range { grid-template-columns: 1fr; } .analysis-custom-range button { width: 100%; } .settings-section { padding: 20px; } .inline-form { grid-template-columns: 1fr 100px auto; } .coarse-list { grid-template-columns: 1fr; } .entry-row { align-items: flex-start; } .entries-filters { grid-template-columns: 1fr; } .entries-filters .filter-actions { grid-column: auto; } .field-grid { grid-template-columns: 1fr; } .entry-form { padding: 20px; } .type-toggle { width: 100%; } .detail-grid { grid-template-columns: 1fr; } .detail-panel { padding: 20px; } .detail-amount strong { font-size: 30px; } }
+@media (max-width: 700px) { .auth-panel { padding: 30px 24px; } .topbar { gap: 16px; padding: 0 20px; } nav { gap: 14px; } nav a { font-size: 13px; } .content { width: min(100% - 40px, 1120px); padding: 38px 0; } .summary-grid { grid-template-columns: repeat(2, 1fr); } .chart-placeholder { min-height: 220px; padding: 22px; } .analysis-range { align-items: flex-start; flex-direction: column; gap: 6px; } .analysis-controls { align-items: stretch; flex-direction: column; } .chart-panel, .net-worth-panel { padding: 18px 12px; } .net-worth-head { align-items: flex-start; flex-direction: column; gap: 10px; } .net-worth-delta { justify-content: flex-start; } .net-worth-value { font-size: 34px; } .net-worth-axis span { font-size: 10px; } .chart-visuals { grid-template-columns: 1fr; gap: 28px; } .bar-chart-wrap { overflow-x: auto; } .bar-chart { min-width: 620px; } .pie-chart { width: min(220px, 72vw); } .analysis-custom-range { grid-template-columns: 1fr; } .analysis-custom-range button { width: 100%; } .settings-section { padding: 20px; } .inline-form { grid-template-columns: 1fr 100px auto; } .coarse-list { grid-template-columns: 1fr; } .entry-row { align-items: flex-start; } .entries-filters { grid-template-columns: 1fr; } .entries-filters .filter-actions { grid-column: auto; } .field-grid { grid-template-columns: 1fr; } .entry-form { padding: 20px; } .type-toggle { width: 100%; } .detail-grid { grid-template-columns: 1fr; } .detail-panel { padding: 20px; } .detail-amount strong { font-size: 30px; } }
 
 /* Calm neutral surfaces; income and expense colors stay reserved for status. */
 :root { --page: #f3f6f8; --surface: #ffffff; --surface-soft: #eef3f6; --line: #d6e0e6; --ink: #20303a; --muted-ink: #71808a; --primary: #355c7d; --primary-soft: #edf3f8; --income: #23856a; --expense: #c45145; }
 body, :root { color: var(--ink); background: var(--page); }
 .auth-layout { background: var(--page); }
-.auth-panel, .summary-grid article, .chart-placeholder, .analysis-custom-range, .chart-panel, .empty-state, .settings-section, .entries-toolbar, .entries-filters, .entry-row, .detail-panel, .form-intro, .entry-form { border-color: var(--line); background: var(--surface); }
+.auth-panel, .summary-grid article, .chart-placeholder, .analysis-custom-range, .chart-panel, .net-worth-panel, .empty-state, .settings-section, .entries-toolbar, .entries-filters, .entry-row, .detail-panel, .form-intro, .entry-form { border-color: var(--line); background: var(--surface); }
 .topbar { border-color: var(--line); background: rgba(255, 255, 255, .92); }
 .brand, nav a.active, .entry-link:hover strong, .entry-link:focus-visible strong { color: var(--primary); }
 nav a.active { border-color: var(--primary); }

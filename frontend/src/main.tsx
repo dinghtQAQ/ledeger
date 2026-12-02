@@ -9,6 +9,18 @@ type CategoriesResponse = { coarseCategories: CoarseCategory[]; fineCategories: 
 type LedgerSettings = { paydayDay: number; timezone: string };
 type AnalyticsItem = { id: number | null; name: string; parentId?: number; parentName?: string; amount: string; displayAmount: string; count: number };
 type AnalyticsSummary = { from: string; to: string; periodIncome: string; periodExpense: string; periodNet: string; currentBalance: string; items: AnalyticsItem[] };
+type NetWorthPoint = { date: string; balance: string };
+type NetWorthPeriod = { start: string; end: string };
+type NetWorthSummary = {
+	from: string;
+	to: string;
+	currentBalance: string;
+	previousBalance: string;
+	change: string;
+	changePercent: string | null;
+	periods: NetWorthPeriod[];
+	points: NetWorthPoint[];
+};
 type ChartInteraction = { key: string; source: 'bar' | 'pie'; x: number; y: number };
 type EntryDraft = { id: string; type: 'income' | 'expense'; categoryId: string; subcategoryId: string; amount: string; occurredAt: string; note: string };
 type EntryType = 'income' | 'expense' | 'due_expense';
@@ -109,6 +121,22 @@ function shiftWageCycle(range: { start: string; end: string }, months: number) {
 	return { start: shiftCalendarMonth(range.start, months), end: shiftCalendarMonth(range.end, months) };
 }
 
+const ledgerAmountFormatter = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+
+function formatLedgerAmount(value: string) {
+	const numeric = Number(value);
+	return Number.isFinite(numeric) ? ledgerAmountFormatter.format(numeric) : value;
+}
+
+function formatMonthDay(value: string) {
+	const [, month, day] = value.split('-').map(Number);
+	return `${month}月${day}日`;
+}
+
+function calendarDateToUtcMs(value: string) {
+	return Date.parse(`${value}T00:00:00Z`);
+}
+
 function currentWageCycle(paydayDay: number, timezone: string) {
 	const today = localDateInTimezone(timezone);
 	const [year, month, day] = today.split('-').map(Number);
@@ -190,6 +218,124 @@ function ChartTooltip({ item, details, level, position }: { item: AnalyticsItem;
 		<span>{item.displayAmount} · {item.count} 笔</span>
 		{level === 'fine' && item.parentName && <span className="muted">所属粗类：{item.parentName}</span>}
 		{level === 'coarse' && (details.length ? <ul>{details.map((detail) => <li key={analyticsItemKey(detail)}><span>{detail.name}</span><span>{detail.displayAmount} · {detail.count} 笔</span></li>)}</ul> : <span className="muted">暂无细类明细</span>)}
+	</div>;
+}
+
+const NET_WORTH_CHART_WIDTH = 720;
+const NET_WORTH_CHART_HEIGHT = 220;
+const NET_WORTH_CHART_PADDING = { top: 18, right: 12, bottom: 18, left: 12 };
+
+function NetWorthChart({ summary }: { summary: NetWorthSummary }) {
+	const [activeIndex, setActiveIndex] = useState<number | null>(null);
+	const [tooltipPosition, setTooltipPosition] = useState({ x: 0, y: 0 });
+	const plotWidth = NET_WORTH_CHART_WIDTH - NET_WORTH_CHART_PADDING.left - NET_WORTH_CHART_PADDING.right;
+	const plotHeight = NET_WORTH_CHART_HEIGHT - NET_WORTH_CHART_PADDING.top - NET_WORTH_CHART_PADDING.bottom;
+	const fromMs = calendarDateToUtcMs(summary.from);
+	const toMs = calendarDateToUtcMs(summary.to);
+	const totalMs = Math.max(toMs - fromMs, 1);
+	const values = summary.points.length ? summary.points.map((point) => Number(point.balance)) : [0];
+	const rawMin = Math.min(...values);
+	const rawMax = Math.max(...values);
+	const rawRange = rawMax - rawMin;
+	const padding = rawRange === 0 ? Math.max(Math.abs(rawMax) * 0.05, 1) : rawRange * 0.12;
+	const yMin = rawMin - padding;
+	const yMax = rawMax + padding;
+	const coordinates = summary.points.map((point) => ({
+		point,
+		x: NET_WORTH_CHART_PADDING.left + (calendarDateToUtcMs(point.date) - fromMs) / totalMs * plotWidth,
+		y: NET_WORTH_CHART_PADDING.top + (yMax - Number(point.balance)) / (yMax - yMin) * plotHeight,
+	}));
+	const linePath = coordinates.map((coordinate, index) => `${index === 0 ? 'M' : 'L'} ${coordinate.x.toFixed(2)} ${coordinate.y.toFixed(2)}`).join(' ');
+	const lastCoordinate = coordinates[coordinates.length - 1];
+	const areaPath = lastCoordinate
+		? `${linePath} L ${lastCoordinate.x.toFixed(2)} ${(NET_WORTH_CHART_PADDING.top + plotHeight).toFixed(2)} L ${coordinates[0].x.toFixed(2)} ${(NET_WORTH_CHART_PADDING.top + plotHeight).toFixed(2)} Z`
+		: '';
+	const zeroY = yMin < 0 && yMax > 0 ? NET_WORTH_CHART_PADDING.top + yMax / (yMax - yMin) * plotHeight : null;
+	const activeCoordinate = activeIndex === null ? null : coordinates[activeIndex] ?? null;
+
+	function showPoint(index: number, x: number, y: number) {
+		setActiveIndex(index);
+		setTooltipPosition({ x, y });
+	}
+
+	function showPointAtCoordinates(index: number, element: HTMLElement) {
+		const coordinate = coordinates[index];
+		if (!coordinate) return;
+		const rect = element.getBoundingClientRect();
+		showPoint(index, rect.left + coordinate.x / NET_WORTH_CHART_WIDTH * rect.width, rect.top + coordinate.y / NET_WORTH_CHART_WIDTH * rect.width);
+	}
+
+	function handlePointerMove(event: React.PointerEvent<HTMLDivElement>) {
+		if (!coordinates.length) return;
+		const rect = event.currentTarget.getBoundingClientRect();
+		const svgX = (event.clientX - rect.left) / rect.width * NET_WORTH_CHART_WIDTH;
+		let nearestIndex = 0;
+		let nearestDistance = Number.POSITIVE_INFINITY;
+		coordinates.forEach((coordinate, index) => {
+			const distance = Math.abs(coordinate.x - svgX);
+			if (distance < nearestDistance) {
+				nearestDistance = distance;
+				nearestIndex = index;
+			}
+		});
+		showPoint(nearestIndex, event.clientX, event.clientY);
+	}
+
+	function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+		if (!coordinates.length) return;
+		const currentIndex = activeIndex ?? coordinates.length - 1;
+		let nextIndex: number | null = null;
+		if (event.key === 'ArrowLeft') nextIndex = Math.max(0, currentIndex - 1);
+		if (event.key === 'ArrowRight') nextIndex = Math.min(coordinates.length - 1, currentIndex + 1);
+		if (event.key === 'Home') nextIndex = 0;
+		if (event.key === 'End') nextIndex = coordinates.length - 1;
+		if (nextIndex === null) return;
+		event.preventDefault();
+		showPointAtCoordinates(nextIndex, event.currentTarget);
+	}
+
+	if (!summary.points.length) return <p className="muted net-worth-empty">暂无可展示的净资产数据</p>;
+	const tooltipLeft = Math.max(8, Math.min(tooltipPosition.x + 14, window.innerWidth - 240));
+	const tooltipTop = Math.max(8, Math.min(tooltipPosition.y + 14, window.innerHeight - 96));
+	return <div
+		className="net-worth-chart"
+		role="img"
+		tabIndex={0}
+		aria-label={`净资产趋势，从 ${summary.from} 到 ${summary.to}，最新余额 ${formatLedgerAmount(summary.currentBalance)}。使用左右方向键查看每日余额。`}
+		onPointerMove={handlePointerMove}
+		onPointerLeave={() => setActiveIndex(null)}
+		onKeyDown={handleKeyDown}
+		onFocus={(event) => showPointAtCoordinates(coordinates.length - 1, event.currentTarget)}
+		onBlur={() => setActiveIndex(null)}
+	>
+		<svg className="net-worth-svg" viewBox={`0 0 ${NET_WORTH_CHART_WIDTH} ${NET_WORTH_CHART_HEIGHT}`} aria-hidden="true">
+			<defs>
+				<linearGradient id="netWorthGradient" x1="0" y1="0" x2="0" y2="1">
+					<stop offset="0%" stopColor="var(--primary)" stopOpacity="0.22" />
+					<stop offset="100%" stopColor="var(--primary)" stopOpacity="0" />
+				</linearGradient>
+			</defs>
+			{zeroY !== null && <line className="net-worth-zero" x1={NET_WORTH_CHART_PADDING.left} y1={zeroY} x2={NET_WORTH_CHART_WIDTH - NET_WORTH_CHART_PADDING.right} y2={zeroY} />}
+			<path className="net-worth-area" d={areaPath} />
+			<path className="net-worth-line" d={linePath} />
+			{activeCoordinate && <>
+				<line className="net-worth-crosshair" x1={activeCoordinate.x} y1={NET_WORTH_CHART_PADDING.top} x2={activeCoordinate.x} y2={NET_WORTH_CHART_PADDING.top + plotHeight} />
+				<circle className="net-worth-active-dot" cx={activeCoordinate.x} cy={activeCoordinate.y} r={5} />
+			</>}
+			{lastCoordinate && <circle className="net-worth-last-dot" cx={lastCoordinate.x} cy={lastCoordinate.y} r={4} />}
+		</svg>
+		<div className="net-worth-axis" aria-hidden="true">
+			{summary.periods.map((period, index) => {
+				const position = (calendarDateToUtcMs(period.start) - fromMs) / totalMs * 100;
+				const className = `${index === 0 ? 'first ' : ''}${index === summary.periods.length - 1 ? 'current' : ''}`.trim();
+				return <span key={period.start} className={className} style={{ left: `${position}%` }}>{formatMonthDay(period.start)}</span>;
+			})}
+		</div>
+		{activeCoordinate && <div className="chart-tooltip net-worth-tooltip" role="status" style={{ left: tooltipLeft, top: tooltipTop }}>
+			<strong>{formatMonthDay(activeCoordinate.point.date)}</strong>
+			<span>{formatLedgerAmount(activeCoordinate.point.balance)}</span>
+			<span className="muted">截至当日累计</span>
+		</div>}
 	</div>;
 }
 
@@ -635,6 +781,8 @@ function AnalyticsPreview() {
 	const [settings, setSettings] = useState<LedgerSettings | null>(null);
 	const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
 	const [fineSummary, setFineSummary] = useState<AnalyticsSummary | null>(null);
+	const [netWorth, setNetWorth] = useState<NetWorthSummary | null>(null);
+	const [netWorthError, setNetWorthError] = useState('');
 	const [range, setRange] = useState<{ start: string; end: string } | null>(null);
 	const [level, setLevel] = useState<'coarse' | 'fine'>('coarse');
 	const [cycleOffset, setCycleOffset] = useState(0);
@@ -656,6 +804,12 @@ function AnalyticsPreview() {
 			setSettings(nextSettings);
 			setRange(currentWageCycle(nextSettings.paydayDay, nextSettings.timezone));
 		}).catch((caught) => setError(caught instanceof Error ? caught.message : '分析加载失败'));
+	}, []);
+	useEffect(() => {
+		setNetWorthError('');
+		api<NetWorthSummary>('/analytics/net-worth')
+			.then(setNetWorth)
+			.catch((caught) => setNetWorthError(caught instanceof Error ? caught.message : '净资产趋势加载失败'));
 	}, []);
 	useEffect(() => {
 		if (!range) return;
@@ -714,6 +868,8 @@ function AnalyticsPreview() {
 	const pieItems = summary.items.filter((item) => Number(item.amount) > 0);
 	const pieTotal = pieItems.reduce((sum, item) => sum + Number(item.amount), 0);
 	const detailsFor = (item: AnalyticsItem) => item.id === null ? [] : fineDetailsByParent.get(item.id) ?? [];
+	const netWorthChange = Number(netWorth?.change ?? 0);
+	const netWorthChangeLabel = netWorthChange === 0 ? '持平' : `${netWorthChange > 0 ? '↑' : '↓'} ${formatLedgerAmount((netWorth?.change ?? '0').replace(/^-/, ''))}`;
 	let pieCursor = 0;
 	return <section className="overview">
 		<div className="analysis-range"><div><p className="eyebrow">{rangeMode === 'custom' ? 'CUSTOM DATE RANGE' : cycleOffset === 0 ? 'CURRENT WAGE CYCLE' : cycleOffset < 0 ? 'PREVIOUS WAGE CYCLE' : 'NEXT WAGE CYCLE'}</p><h2>{range.start} 至 {displayedEnd}</h2></div><span className="muted">时区：{settings.timezone}</span></div>
@@ -724,6 +880,20 @@ function AnalyticsPreview() {
 		<form className="analysis-custom-range" onSubmit={applyCustomRange}><div><label htmlFor="analytics-from">开始日期</label><input id="analytics-from" type="date" value={customStart} onChange={(event) => setCustomStart(event.target.value)} /></div><div><label htmlFor="analytics-to">结束日期</label><input id="analytics-to" type="date" value={customEnd} onChange={(event) => setCustomEnd(event.target.value)} /></div><button type="submit" className="secondary-button">应用范围</button></form>
 		{rangeError && <p className="error" role="alert">{rangeError}</p>}
 		<div className="summary-grid"><article><span>周期收入</span><strong className="amount-income">+{summary.periodIncome}</strong></article><article><span>普通支出</span><strong className="amount-expense">-{summary.periodExpense}</strong></article><article><span>周期净额</span><strong className={summary.periodNet.startsWith('-') ? 'amount-expense' : 'amount-income'}>{summary.periodNet}</strong></article><article><span>当前余额</span><strong>{summary.currentBalance}</strong></article></div>
+		<div className="net-worth-panel">
+			<div className="section-heading"><div><p className="eyebrow">NET WORTH</p><h2>净资产</h2></div><span className="muted">{netWorth ? `最近 5 个周期 · 截至 ${netWorth.to}` : '最近 5 个工资周期'}</span></div>
+			{netWorthError ? <p className="error" role="alert">{netWorthError}</p> : !netWorth ? <p className="muted">正在加载净资产趋势…</p> : <>
+				<div className="net-worth-head">
+					<strong className="net-worth-value">{formatLedgerAmount(netWorth.currentBalance)}</strong>
+					<div className="net-worth-delta">
+						<span className={netWorthChange >= 0 ? 'amount-income' : 'amount-expense'}>{netWorthChangeLabel}</span>
+						{netWorth.changePercent !== null && <span className="muted">({netWorth.changePercent}%)</span>}
+						<span className="muted">较上周期</span>
+					</div>
+				</div>
+				<NetWorthChart summary={netWorth} />
+			</>}
+		</div>
 		<div className="chart-panel"><div className="section-heading"><div><p className="eyebrow">SPENDING MAP</p><h2>{chartName}</h2></div><span className="muted">金额 / 笔数</span></div><div className="chart-visuals"><div className="bar-chart-wrap"><div className={`bar-chart ${level === 'fine' ? 'fine-chart' : ''}`} role="img" aria-label={`${chartName}柱状图`}>{summary.items.map((item) => {
 			const itemKey = analyticsItemKey(item);
 			return <div className="bar-item chart-point" key={itemKey} role="button" tabIndex={0} aria-label={`${item.name}：${item.displayAmount}，${item.count} 笔`} onMouseEnter={(event) => setChartInteraction(itemKey, 'bar', event.clientX, event.clientY)} onMouseMove={(event) => setChartInteraction(itemKey, 'bar', event.clientX, event.clientY)} onMouseLeave={() => setActiveChartItem(null)} onFocus={(event) => setChartInteractionFromElement(event, itemKey, 'bar')} onBlur={() => setActiveChartItem(null)}><div className="bar-track"><div className="bar-fill" style={{ height: `${Math.max(0, Number(item.amount) / maxAmount * 100)}%` }} /></div><strong>{item.name}</strong>{level === 'fine' && item.parentName && <span className="muted">{item.parentName}</span>}<span className="muted">{item.displayAmount} · {item.count} 笔</span>{activeChartItem?.source === 'bar' && activeChartItem.key === itemKey && <ChartTooltip item={item} details={detailsFor(item)} level={level} position={activeChartItem} />}</div>;

@@ -22,11 +22,13 @@ import {
 	ledgerSettingsUpdateSchema,
 	analyticsSummaryQuerySchema,
 	analyticsSummarySchema,
+	netWorthQuerySchema,
+	netWorthSummarySchema,
 	idParamSchema,
 	listQuerySchema,
 	reversalResponseSchema,
 } from './schemas';
-import { localDateToUtc } from './time';
+import { localDateInTimezone, localDateToUtc, shiftCalendarDate, shiftCalendarMonth, wageCycleStart } from './time';
 
 type LedgerEnv = Env & {
 	LEDGER_API_KEY?: string;
@@ -106,6 +108,7 @@ type ListEntriesQuery = {
 };
 
 type AnalyticsSummaryQuery = { from: string; to: string; level: 'coarse' | 'fine' };
+type NetWorthQuery = { anchor?: string };
 
 const sortMap = {
 	'occurredAt.desc': 'occurred_at DESC, id DESC',
@@ -588,6 +591,18 @@ const analyticsSummaryRoute = createRoute({
 	},
 });
 
+const netWorthRoute = createRoute({
+	method: 'get',
+	path: '/analytics/net-worth',
+	security: [{ bearerAuth: [] }],
+	request: { query: netWorthQuerySchema },
+	responses: {
+		200: { description: 'Net worth trend', content: { 'application/json': { schema: netWorthSummarySchema } } },
+		400: errorResponse,
+		403: errorResponse,
+	},
+});
+
 registerOpenApi(healthRoute, (c: LedgerContext) => c.json({ status: 'ok' }, 200));
 
 registerOpenApi(healthDbRoute, async (c: LedgerContext) => {
@@ -863,6 +878,66 @@ registerOpenApi(analyticsSummaryRoute, async (c: LedgerContext) => {
 				count: item.count,
 			};
 		}),
+	}, 200);
+});
+
+registerOpenApi(netWorthRoute, async (c: LedgerContext) => {
+	const query = validated<NetWorthQuery>(c, 'query');
+	const timezone = c.env.LEDGER_TIMEZONE || 'Asia/Shanghai';
+	const anchor = query.anchor ?? localDateInTimezone(timezone);
+	const settingsRow = await c.env.DB.prepare('SELECT payday_day FROM ledger_settings WHERE id = 1').first<{ payday_day: number }>();
+	const paydayDay = settingsRow?.payday_day ?? 20;
+	const currentCycleStart = wageCycleStart(anchor, paydayDay);
+	const cycleStarts = Array.from({ length: 5 }, (_, index) => shiftCalendarMonth(currentCycleStart, index - 4));
+	const from = cycleStarts[0];
+	const fromUtc = localDateToUtc(from, timezone);
+	const toUtc = localDateToUtc(shiftCalendarDate(anchor, 1), timezone);
+	const validWhere = "type IN ('income', 'expense') AND is_reversal = 0 AND reversal_of IS NULL AND reversed_at IS NULL";
+	const rows = await c.env.DB.prepare(`SELECT type, amount_units, occurred_at FROM entries WHERE ${validWhere} AND occurred_at < ?`)
+		.bind(toUtc)
+		.all<{ type: 'income' | 'expense'; amount_units: string; occurred_at: string }>();
+
+	let openingUnits = 0n;
+	const dailyNet = new Map<string, bigint>();
+	for (const row of rows.results) {
+		const signedUnits = (row.type === 'income' ? 1n : -1n) * BigInt(row.amount_units);
+		if (row.occurred_at < fromUtc) {
+			openingUnits += signedUnits;
+			continue;
+		}
+		const date = localDateInTimezone(timezone, new Date(row.occurred_at));
+		dailyNet.set(date, (dailyNet.get(date) ?? 0n) + signedUnits);
+	}
+
+	const pointUnits: { date: string; units: bigint }[] = [];
+	let balanceUnits = openingUnits;
+	for (let date = from; date <= anchor; date = shiftCalendarDate(date, 1)) {
+		balanceUnits += dailyNet.get(date) ?? 0n;
+		pointUnits.push({ date, units: balanceUnits });
+	}
+
+	const periods = cycleStarts.map((start, index) => ({
+		start,
+		end: index === cycleStarts.length - 1 ? shiftCalendarMonth(currentCycleStart, 1) : cycleStarts[index + 1],
+	}));
+	const currentUnits = pointUnits[pointUnits.length - 1]?.units ?? 0n;
+	const previousDate = shiftCalendarDate(currentCycleStart, -1);
+	const previousUnits = pointUnits.find((point) => point.date === previousDate)?.units ?? 0n;
+	const changeUnits = currentUnits - previousUnits;
+	const absolutePreviousUnits = previousUnits < 0n ? -previousUnits : previousUnits;
+	const changePercent = previousUnits === 0n
+		? null
+		: (Number(changeUnits * 1000n / absolutePreviousUnits) / 10).toFixed(1);
+
+	return c.json({
+		from,
+		to: anchor,
+		currentBalance: unitsToAmount(currentUnits),
+		previousBalance: unitsToAmount(previousUnits),
+		change: unitsToAmount(changeUnits),
+		changePercent,
+		periods,
+		points: pointUnits.map((point) => ({ date: point.date, balance: unitsToAmount(point.units) })),
 	}, 200);
 });
 

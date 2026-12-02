@@ -154,3 +154,28 @@ export const analyticsSummarySchema = z.object({
 	currentBalance: z.string(),
 	items: z.array(analyticsItemSchema),
 }).openapi('AnalyticsSummary');
+
+export const netWorthQuerySchema = z.object({
+	anchor: z.string().refine(isCalendarDateString, 'must be a valid calendar date').optional(),
+});
+
+export const netWorthPeriodSchema = z.object({
+	start: z.string(),
+	end: z.string(),
+});
+
+export const netWorthPointSchema = z.object({
+	date: z.string(),
+	balance: z.string(),
+});
+
+export const netWorthSummarySchema = z.object({
+	from: z.string(),
+	to: z.string(),
+	currentBalance: z.string(),
+	previousBalance: z.string(),
+	change: z.string(),
+	changePercent: z.string().nullable(),
+	periods: z.array(netWorthPeriodSchema),
+	points: z.array(netWorthPointSchema),
+}).openapi('NetWorthSummary');

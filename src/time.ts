@@ -31,6 +31,35 @@ export function isCalendarDateString(value: string): boolean {
 	return isCalendarDate(year, month, day);
 }
 
+export function localDateInTimezone(timezone: string, date = new Date()): string {
+	const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+	const values = Object.fromEntries(parts.filter((part) => part.type !== 'literal').map((part) => [part.type, part.value]));
+	return `${values.year}-${values.month}-${values.day}`;
+}
+
+export function shiftCalendarDate(value: string, days: number): string {
+	const date = new Date(`${value}T00:00:00Z`);
+	date.setUTCDate(date.getUTCDate() + days);
+	return date.toISOString().slice(0, 10);
+}
+
+export function shiftCalendarMonth(value: string, months: number): string {
+	const [year, month, day] = value.split('-').map(Number);
+	const date = new Date(Date.UTC(year, month - 1 + months, 1));
+	const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+	date.setUTCDate(Math.min(day, lastDay));
+	return date.toISOString().slice(0, 10);
+}
+
+export function wageCycleStart(localDate: string, paydayDay: number): string {
+	const [year, month, day] = localDate.split('-').map(Number);
+	if (day >= paydayDay) {
+		return `${year}-${String(month).padStart(2, '0')}-${String(paydayDay).padStart(2, '0')}`;
+	}
+	const previousMonth = new Date(Date.UTC(year, month - 2, 1));
+	return `${previousMonth.getUTCFullYear()}-${String(previousMonth.getUTCMonth() + 1).padStart(2, '0')}-${String(paydayDay).padStart(2, '0')}`;
+}
+
 export function localDateToUtc(date: string, timezone: string): string {
 	if (!isCalendarDateString(date)) throw new Error('invalid date');
 	const [year, month, day] = date.split('-').map(Number);

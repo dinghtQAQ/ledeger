@@ -133,6 +133,48 @@ test.describe('新增收入与普通支出', () => {
 });
 
 test.describe('分析层级与范围导航', () => {
+	test('分析页展示净资产趋势与上周期变化', async ({ page }) => {
+		await page.route('**/analytics/net-worth*', async (route) => {
+			await route.fulfill({
+				status: 200,
+				contentType: 'application/json',
+				body: JSON.stringify({
+					from: '2026-04-20',
+					to: '2026-09-02',
+					currentBalance: '145',
+					previousBalance: '120',
+					change: '25',
+					changePercent: '20.8',
+					periods: [
+						{ start: '2026-04-20', end: '2026-05-20' },
+						{ start: '2026-05-20', end: '2026-06-20' },
+						{ start: '2026-06-20', end: '2026-07-20' },
+						{ start: '2026-07-20', end: '2026-08-20' },
+						{ start: '2026-08-20', end: '2026-09-20' },
+					],
+					points: [
+						{ date: '2026-04-20', balance: '90' },
+						{ date: '2026-05-20', balance: '100' },
+						{ date: '2026-06-20', balance: '110' },
+						{ date: '2026-07-20', balance: '120' },
+						{ date: '2026-08-20', balance: '150' },
+						{ date: '2026-09-02', balance: '145' },
+					],
+				}),
+			});
+		});
+		await login(page);
+		await expect(page.getByRole('heading', { name: '净资产' })).toBeVisible();
+		await expect(page.locator('.net-worth-value')).toHaveText('145.000');
+		await expect(page.locator('.net-worth-delta')).toContainText('↑ 25.000');
+		await expect(page.locator('.net-worth-delta')).toContainText('20.8%');
+		await expect(page.locator('.net-worth-axis span')).toHaveCount(5);
+		const chart = page.getByRole('img', { name: /净资产趋势/ });
+		await expect(chart).toBeVisible();
+		await chart.hover({ position: { x: 20, y: 40 } });
+		await expect(page.locator('.net-worth-tooltip')).toBeVisible();
+	});
+
 	test('粗类柱体和饼图悬停时显示细类明细', async ({ page }) => {
 		await page.route('**/analytics/summary*', async (route) => {
 			const level = new URL(route.request().url()).searchParams.get('level');

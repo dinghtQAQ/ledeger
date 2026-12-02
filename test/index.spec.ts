@@ -681,4 +681,49 @@ describe('Hono worker', () => {
 		const response = await request('/analytics/summary?from=2026-09-02&to=2026-09-02&level=coarse', { headers: { Authorization: 'Bearer test-key' } });
 		expect(response.status).toBe(400);
 	});
+
+	it('builds a five-cycle net worth series anchored to the requested date', async () => {
+		await createEntry({ type: 'income', amount: '100', occurredAt: '2026-03-19T08:00:00+08:00', category: null, categoryId: null }, 'net-worth-opening');
+		await createEntry({ type: 'expense', amount: '10', occurredAt: '2026-03-20T08:00:00+08:00', category: null, categoryId: 2 }, 'net-worth-first-cycle');
+		await createEntry({ type: 'income', amount: '50', occurredAt: '2026-04-21T08:00:00+08:00', category: null, categoryId: null }, 'net-worth-april');
+		await createEntry({ type: 'expense', amount: '20', occurredAt: '2026-08-19T08:00:00+08:00', category: null, categoryId: 2 }, 'net-worth-previous-cycle');
+		await createEntry({ type: 'income', amount: '30', occurredAt: '2026-08-20T08:00:00+08:00', category: null, categoryId: null }, 'net-worth-current-cycle');
+		await createEntry({ type: 'expense', amount: '5', occurredAt: '2026-09-02T08:00:00+08:00', category: null, categoryId: 2 }, 'net-worth-anchor-day');
+		await createEntry({ type: 'income', amount: '999', occurredAt: '2026-09-03T08:00:00+08:00', category: null, categoryId: null }, 'net-worth-future');
+		await insertLegacyDueExpense('net-worth-due-expense');
+
+		const response = await request('/analytics/net-worth?anchor=2026-09-02', { headers: { Authorization: 'Bearer test-key' } });
+		expect(response.status).toBe(200);
+		const body = await response.json<any>();
+		const point = (date: string) => body.points.find((candidate: any) => candidate.date === date);
+
+		expect(body).toMatchObject({
+			from: '2026-04-20',
+			to: '2026-09-02',
+			currentBalance: '145',
+			previousBalance: '120',
+			change: '25',
+			changePercent: '20.8',
+		});
+		expect(body.periods).toEqual([
+			{ start: '2026-04-20', end: '2026-05-20' },
+			{ start: '2026-05-20', end: '2026-06-20' },
+			{ start: '2026-06-20', end: '2026-07-20' },
+			{ start: '2026-07-20', end: '2026-08-20' },
+			{ start: '2026-08-20', end: '2026-09-20' },
+		]);
+		expect(body.points).toHaveLength(136);
+		expect(point('2026-03-20')).toBeUndefined();
+		expect(point('2026-04-20')).toMatchObject({ balance: '90' });
+		expect(point('2026-04-21')).toMatchObject({ balance: '140' });
+		expect(point('2026-08-19')).toMatchObject({ balance: '120' });
+		expect(point('2026-08-20')).toMatchObject({ balance: '150' });
+		expect(point('2026-09-02')).toMatchObject({ balance: '145' });
+		expect(point('2026-09-03')).toBeUndefined();
+	});
+
+	it('rejects an invalid net worth anchor date', async () => {
+		const response = await request('/analytics/net-worth?anchor=2026-02-30', { headers: { Authorization: 'Bearer test-key' } });
+		expect(response.status).toBe(400);
+	});
 });
