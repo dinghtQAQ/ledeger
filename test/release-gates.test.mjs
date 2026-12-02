@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -48,4 +49,96 @@ test('release gates verify the production config and built SPA assets', () => {
 	assert.match(config, /"directory": "\.\/dist"/);
 	assert.match(config, /"binding": "ASSETS"/);
 	assert.match(config, /"run_worker_first": true/);
+});
+
+test('production config generation takes deployment values from the environment', () => {
+	const outputDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'ledeger-production-config-'));
+	const outputPath = path.join(outputDirectory, 'wrangler.production.jsonc');
+
+	try {
+		const result = runNode('scripts/prepare-production-config.mjs', ['--output', outputPath], {
+			CLOUDFLARE_D1_DATABASE_ID: 'database-id-from-github',
+			LEDGER_TIMEZONE: 'America/New_York',
+		});
+		assert.equal(result.status, 0, result.stderr);
+
+		const config = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
+		assert.equal(config.d1_databases[0].database_id, 'database-id-from-github');
+		assert.equal(config.vars.LEDGER_TIMEZONE, 'America/New_York');
+		assert.equal(config.assets.binding, 'ASSETS');
+	} finally {
+		fs.rmSync(outputDirectory, { recursive: true, force: true });
+	}
+});
+
+test('production config generation rejects missing deployment values', () => {
+	const outputDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'ledeger-production-config-'));
+	const outputPath = path.join(outputDirectory, 'wrangler.production.jsonc');
+
+	try {
+		const missingDatabaseId = runNode('scripts/prepare-production-config.mjs', ['--output', outputPath], {
+			CLOUDFLARE_D1_DATABASE_ID: '',
+			LEDGER_TIMEZONE: 'Asia/Shanghai',
+		});
+		const missingTimezone = runNode('scripts/prepare-production-config.mjs', ['--output', outputPath], {
+			CLOUDFLARE_D1_DATABASE_ID: 'database-id-from-github',
+			LEDGER_TIMEZONE: '',
+		});
+
+		assert.notEqual(missingDatabaseId.status, 0);
+		assert.match(missingDatabaseId.stderr, /CLOUDFLARE_D1_DATABASE_ID/);
+		assert.notEqual(missingTimezone.status, 0);
+		assert.match(missingTimezone.stderr, /LEDGER_TIMEZONE/);
+		assert.equal(fs.existsSync(outputPath), false);
+	} finally {
+		fs.rmSync(outputDirectory, { recursive: true, force: true });
+	}
+});
+
+test('production preparation writes the Worker secrets used by the deployment', () => {
+	const outputDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'ledeger-production-config-'));
+	const outputPath = path.join(outputDirectory, 'wrangler.production.jsonc');
+	const secretsPath = path.join(outputDirectory, 'production-secrets.json');
+
+	try {
+		const result = runNode('scripts/prepare-production-config.mjs', ['--output', outputPath, '--secrets-output', secretsPath], {
+			CLOUDFLARE_D1_DATABASE_ID: 'database-id-from-github',
+			LEDGER_TIMEZONE: 'Asia/Shanghai',
+			LEDGER_PASSWORD: 'owner password',
+			TURNSTILE_SECRET_KEY: 'turnstile-secret',
+			LEDGER_API_KEY: 'shortcut-api-key',
+		});
+		assert.equal(result.status, 0, result.stderr);
+
+		const secrets = JSON.parse(fs.readFileSync(secretsPath, 'utf8'));
+		assert.deepEqual(secrets, {
+			LEDGER_PASSWORD: 'owner password',
+			TURNSTILE_SECRET_KEY: 'turnstile-secret',
+			LEDGER_API_KEY: 'shortcut-api-key',
+		});
+	} finally {
+		fs.rmSync(outputDirectory, { recursive: true, force: true });
+	}
+});
+
+test('production preparation rejects missing required Worker secrets', () => {
+	const outputDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'ledeger-production-config-'));
+	const outputPath = path.join(outputDirectory, 'wrangler.production.jsonc');
+	const secretsPath = path.join(outputDirectory, 'production-secrets.json');
+
+	try {
+		const result = runNode('scripts/prepare-production-config.mjs', ['--output', outputPath, '--secrets-output', secretsPath], {
+			CLOUDFLARE_D1_DATABASE_ID: 'database-id-from-github',
+			LEDGER_TIMEZONE: 'Asia/Shanghai',
+			LEDGER_PASSWORD: '',
+			TURNSTILE_SECRET_KEY: 'turnstile-secret',
+		});
+
+		assert.notEqual(result.status, 0);
+		assert.match(result.stderr, /LEDGER_PASSWORD/);
+		assert.equal(fs.existsSync(outputPath), false);
+		assert.equal(fs.existsSync(secretsPath), false);
+	} finally {
+		fs.rmSync(outputDirectory, { recursive: true, force: true });
+	}
 });
