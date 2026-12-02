@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -63,6 +65,11 @@ jobs:
           node scripts/prepare-production-config.mjs
           --output wrangler.production.jsonc
           --secrets-output .wrangler/production-secrets.json
+
+      - name: Run production release preflight
+        env:
+          VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY }}
+        run: pnpm run deploy:dry-run -- --config wrangler.production.jsonc --secrets-file .wrangler/production-secrets.json
 
       - name: Apply D1 migrations
         env:

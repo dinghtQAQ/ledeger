@@ -2,7 +2,7 @@
 
 **Status: accepted; production configuration storage updated by ADR-0008**
 
-数据库使用 Cloudflare D1，并通过版本化 migration 创建和演进业务表；公共仓库只保留不含个人标识的 Worker 配置，生产 D1 的 `database_id` 使用未提交的独立配置文件，密钥通过 Worker secret 写入。选择这一方式是为了让项目可以复现数据库结构，又不会把个人部署信息带入公共仓库。
+数据库使用 Cloudflare D1，并通过版本化 migration 创建和演进业务表；公共仓库只保留不含个人标识的 Worker 配置，生产 D1 的 `database_id` 不进入仓库，生产部署时由 GitHub Environment Secret 注入（见 ADR-0008），密钥通过 Worker secret 写入。选择这一方式是为了让项目可以复现数据库结构，又不会把个人部署信息带入公共仓库。
 
 ## Consequences
 

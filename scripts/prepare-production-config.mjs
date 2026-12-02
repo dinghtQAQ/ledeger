@@ -1,42 +1,49 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-function requiredEnvironment(name) {
-	const value = process.env[name]?.trim();
-	if (!value) {
-		console.error(`${name} is required to prepare the production deployment.`);
-		process.exit(1);
-	}
-	return value;
-}
-
-function requiredSecret(name) {
+function requiredValue(name, { preserveWhitespace = false } = {}) {
 	const value = process.env[name];
 	if (!value || !value.trim()) {
 		console.error(`${name} is required to prepare the production deployment.`);
+		process.exit(1);
+	}
+	return preserveWhitespace ? value : value.trim();
+}
+
+function readOption(args, name) {
+	const index = args.indexOf(name);
+	if (index < 0) return null;
+	const value = args[index + 1];
+	if (!value || value.startsWith('--')) {
+		console.error(`${name} requires a value.`);
 		process.exit(1);
 	}
 	return value;
 }
 
 const args = process.argv.slice(2);
-const outputIndex = args.indexOf('--output');
-const outputPath = outputIndex >= 0 && args[outputIndex + 1] ? path.resolve(args[outputIndex + 1]) : path.resolve('wrangler.production.jsonc');
-const secretsOutputIndex = args.indexOf('--secrets-output');
-const secretsOutputPath = secretsOutputIndex >= 0 && args[secretsOutputIndex + 1] ? path.resolve(args[secretsOutputIndex + 1]) : null;
+const outputPath = path.resolve(readOption(args, '--output') ?? 'wrangler.production.jsonc');
+const secretsOption = readOption(args, '--secrets-output');
+const secretsOutputPath = secretsOption ? path.resolve(secretsOption) : null;
 const templatePath = path.resolve('wrangler.production.example.jsonc');
 const config = JSON.parse(fs.readFileSync(templatePath, 'utf8'));
-const databaseId = requiredEnvironment('CLOUDFLARE_D1_DATABASE_ID');
-const timezone = requiredEnvironment('LEDGER_TIMEZONE');
+const databaseId = requiredValue('CLOUDFLARE_D1_DATABASE_ID');
+const timezone = requiredValue('LEDGER_TIMEZONE');
+const apiKey = process.env.LEDGER_API_KEY;
 const secrets = secretsOutputPath
 	? {
-			LEDGER_PASSWORD: requiredSecret('LEDGER_PASSWORD'),
-			TURNSTILE_SECRET_KEY: requiredSecret('TURNSTILE_SECRET_KEY'),
-			...(process.env.LEDGER_API_KEY?.trim() ? { LEDGER_API_KEY: process.env.LEDGER_API_KEY } : {}),
+			LEDGER_PASSWORD: requiredValue('LEDGER_PASSWORD', { preserveWhitespace: true }),
+			TURNSTILE_SECRET_KEY: requiredValue('TURNSTILE_SECRET_KEY', { preserveWhitespace: true }),
+			...(apiKey?.trim() ? { LEDGER_API_KEY: apiKey } : {}),
 		}
 	: null;
+const database = config.d1_databases?.find((binding) => binding.binding === 'DB' && binding.database_name === 'ledeger-db');
+if (!database) {
+	console.error('The production config template must include the D1 binding DB for ledeger-db.');
+	process.exit(1);
+}
 
-config.d1_databases[0].database_id = databaseId;
+database.database_id = databaseId;
 config.vars = {
 	...config.vars,
 	LEDGER_TIMEZONE: timezone,

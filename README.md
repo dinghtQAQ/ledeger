@@ -76,7 +76,7 @@ Authorization: Bearer <LEDGER_API_KEY>
 
 生产部署只由这个 GitHub Actions 工作流负责。请在 Cloudflare 控制台关闭同一仓库的 Workers Builds 生产部署，避免一次合并触发两次发布。
 
-工作流可以通过 `workflow_dispatch` 手动重跑，手动运行时需要选择 `main` 分支。连续合并会排队执行，不会让两个部署同时修改生产环境。
+工作流可以通过 `workflow_dispatch` 手动重跑，手动运行时需要选择 `main` 分支。同一时间只允许一个部署，连续触发时不会并发修改生产环境。
 
 ## 配置与密钥
 
@@ -102,7 +102,7 @@ LEDGER_TIMEZONE=Asia/Shanghai
 | `CLOUDFLARE_D1_DATABASE_ID` | Secret | 是 | 生产 D1 的 `database_id`，填入生成的 Wrangler 配置 |
 | `LEDGER_PASSWORD` | Secret | 是 | 网站登录密码，作为 Worker Secret 部署 |
 | `TURNSTILE_SECRET_KEY` | Secret | 是 | Turnstile 服务端私钥，作为 Worker Secret 部署 |
-| `LEDGER_API_KEY` | Secret | 否 | 兼容 Bearer API 调用的密钥；留空就不创建这个 Worker Secret |
+| `LEDGER_API_KEY` | Secret | 否 | 兼容 Bearer API 调用的密钥；留空就不创建这个 Worker Secret，之前创建过则需在 Cloudflare 控制台删除 |
 | `CLOUDFLARE_ACCOUNT_ID` | Variable | 是 | 生产 Worker 和 D1 所在的 Cloudflare 账号 |
 | `VITE_TURNSTILE_SITE_KEY` | Variable | 是 | 构建前端时写入的 Turnstile 公钥，必须与生产域名匹配 |
 | `LEDGER_TIMEZONE` | Variable | 否 | 工资周期和日期筛选使用的时区，默认 `Asia/Shanghai` |

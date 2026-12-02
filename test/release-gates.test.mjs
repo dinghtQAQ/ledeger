@@ -64,6 +64,8 @@ test('production config generation takes deployment values from the environment'
 
 		const config = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
 		assert.equal(config.d1_databases[0].database_id, 'database-id-from-github');
+		assert.equal(config.d1_databases[0].binding, 'DB');
+		assert.equal(config.d1_databases[0].database_name, 'ledeger-db');
 		assert.equal(config.vars.LEDGER_TIMEZONE, 'America/New_York');
 		assert.equal(config.assets.binding, 'ASSETS');
 	} finally {
@@ -89,6 +91,12 @@ test('production config generation rejects missing deployment values', () => {
 		assert.match(missingDatabaseId.stderr, /CLOUDFLARE_D1_DATABASE_ID/);
 		assert.notEqual(missingTimezone.status, 0);
 		assert.match(missingTimezone.stderr, /LEDGER_TIMEZONE/);
+		const missingOutputValue = runNode('scripts/prepare-production-config.mjs', ['--output'], {
+			CLOUDFLARE_D1_DATABASE_ID: 'database-id-from-github',
+			LEDGER_TIMEZONE: 'Asia/Shanghai',
+		});
+		assert.notEqual(missingOutputValue.status, 0);
+		assert.match(missingOutputValue.stderr, /--output requires a value/);
 		assert.equal(fs.existsSync(outputPath), false);
 	} finally {
 		fs.rmSync(outputDirectory, { recursive: true, force: true });
