@@ -67,7 +67,7 @@ Authorization: Bearer <LEDGER_API_KEY>
 
 1. 从 `main` 创建功能分支，提交代码并运行 `pnpm run check`。
 2. 创建 Pull Request，合并前确认检查通过。
-3. 合并到 `main` 后，GitHub Actions 自动运行 `.github/workflows/deploy.yml`。它会依次执行类型检查、测试、发布门禁、迁移校验、浏览器测试和远程 D1 migration，然后把 Worker 和密钥部署到 Cloudflare。
+3. 合并到 `main` 后，GitHub Actions 自动运行 `.github/workflows/deploy.yml`。它会执行类型检查、测试、迁移校验和浏览器测试，再预检生产构建、应用远程 D1 migration，最后部署 Worker。
 4. 需要回滚时，使用 Wrangler 的版本回滚命令：
 
    ```bash
@@ -81,7 +81,7 @@ Authorization: Bearer <LEDGER_API_KEY>
 ## 配置与密钥
 
 - 公共 Worker 配置放在 `wrangler.jsonc`；`wrangler.production.example.jsonc` 是 CI 生成生产配置时使用的模板，不再需要复制成本地文件。
-- 生产配置只放在 GitHub 仓库的 `production` Environment 中。GitHub Actions 会临时生成 `wrangler.production.jsonc`，部署结束后删除。
+- GitHub 仓库的 `production` Environment 提供部署和构建所需的值。GitHub Actions 会临时生成 `wrangler.production.jsonc`，部署结束后删除。
 - 本地开发仍使用 `.dev.vars`，实际值不提交；它和生产部署配置互不影响。
 - D1 binding 名称为 `DB`，数据库名为 `ledeger-db`。
 - 业务表通过 `migrations/0001_entries.sql` 创建；不要在请求处理器中执行建表。
@@ -100,18 +100,24 @@ LEDGER_TIMEZONE=Asia/Shanghai
 | --- | --- | --- | --- |
 | `CLOUDFLARE_API_TOKEN` | Secret | 是 | 允许工作流部署 Worker、读取账号信息并写 D1 |
 | `CLOUDFLARE_D1_DATABASE_ID` | Secret | 是 | 生产 D1 的 `database_id`，填入生成的 Wrangler 配置 |
-| `LEDGER_PASSWORD` | Secret | 是 | 网站登录密码，作为 Worker Secret 部署 |
-| `TURNSTILE_SECRET_KEY` | Secret | 是 | Turnstile 服务端私钥，作为 Worker Secret 部署 |
-| `LEDGER_API_KEY` | Secret | 否 | 兼容 Bearer API 调用的密钥；留空就不创建这个 Worker Secret，之前创建过则需在 Cloudflare 控制台删除 |
 | `CLOUDFLARE_ACCOUNT_ID` | Variable | 是 | 生产 Worker 和 D1 所在的 Cloudflare 账号 |
 | `VITE_TURNSTILE_SITE_KEY` | Variable | 是 | 构建前端时写入的 Turnstile 公钥，必须与生产域名匹配 |
 | `LEDGER_TIMEZONE` | Variable | 否 | 工资周期和日期筛选使用的时区，默认 `Asia/Shanghai` |
 
 `CLOUDFLARE_API_TOKEN` 至少需要目标账号的 Workers Scripts 编辑、D1 编辑和账号信息读取权限。创建 D1 后在 Cloudflare 控制台或 `pnpm exec wrangler d1 create ledeger-db` 的输出里取 `database_id`，填进 GitHub Secret。
 
+生产 Worker 的 `Settings → Variables and Secrets` 管理运行时密钥。启用 `keep_vars` 后，部署会保留控制台已有的配置。
+
+| 名称 | 必填 | 用途 |
+| --- | --- | --- |
+| `LEDGER_PASSWORD` | 是 | 网站登录密码 |
+| `TURNSTILE_SECRET_KEY` | 是 | Turnstile 服务端私钥，已有的 `TURNSTILE_SECRET` 也可用 |
+| `LEDGER_API_KEY` | 否 | 兼容 Bearer API 调用的密钥 |
+
+`VITE_TURNSTILE_SITE_KEY` 使用同一个 Turnstile widget 的公钥。GitHub Actions 在构建前端时就需要它，读取 GitHub Environment Variable。
+
 生产发布门禁保持在发布脚本里：
 
-- 必需 Worker Secret 是 `LEDGER_PASSWORD` 和 `TURNSTILE_SECRET_KEY`；GitHub Actions 会通过 `wrangler deploy --secrets-file` 随版本提交，不写进仓库。
 - `TURNSTILE_VERIFY_URL` 只用于本地测试 stub，生产环境不要配置。
 - 发布脚本会先构建 SPA，检查 `dist/index.html`、静态资源和 `ASSETS` 绑定，再执行 Wrangler 部署；缺少生产公钥或误用测试 key 会明确失败。
 - 工作流会在部署前用临时本地 D1 完整执行 migration 两次，确认 migration 可重复应用。

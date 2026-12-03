@@ -58,18 +58,12 @@ jobs:
         env:
           CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
           LEDGER_TIMEZONE: ${{ vars.LEDGER_TIMEZONE || 'Asia/Shanghai' }}
-          LEDGER_PASSWORD: ${{ secrets.LEDGER_PASSWORD }}
-          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
-          LEDGER_API_KEY: ${{ secrets.LEDGER_API_KEY }}
-        run: >-
-          node scripts/prepare-production-config.mjs
-          --output wrangler.production.jsonc
-          --secrets-output .wrangler/production-secrets.json
+        run: node scripts/prepare-production-config.mjs
 
       - name: Run production release preflight
         env:
           VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY }}
-        run: pnpm run deploy:dry-run -- --config wrangler.production.jsonc --secrets-file .wrangler/production-secrets.json
+        run: pnpm run deploy:dry-run -- --config wrangler.production.jsonc
 
       - name: Apply D1 migrations
         env:
@@ -82,8 +76,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY }}
-        run: pnpm run deploy -- --config wrangler.production.jsonc --secrets-file .wrangler/production-secrets.json
+        run: pnpm run deploy -- --config wrangler.production.jsonc
 
-      - name: Remove generated deployment files
+      - name: Remove generated deployment configuration
         if: always()
-        run: rm -f wrangler.production.jsonc .wrangler/production-secrets.json
+        run: rm -f wrangler.production.jsonc

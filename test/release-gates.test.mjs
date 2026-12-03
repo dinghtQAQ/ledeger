@@ -59,6 +59,9 @@ test('production config generation takes deployment values from the environment'
 		const result = runNode('scripts/prepare-production-config.mjs', ['--output', outputPath], {
 			CLOUDFLARE_D1_DATABASE_ID: 'database-id-from-github',
 			LEDGER_TIMEZONE: 'America/New_York',
+			LEDGER_PASSWORD: '',
+			LEDGER_API_KEY: '',
+			TURNSTILE_SECRET_KEY: '',
 		});
 		assert.equal(result.status, 0, result.stderr);
 
@@ -66,13 +69,13 @@ test('production config generation takes deployment values from the environment'
 		assert.equal(config.d1_databases[0].database_id, 'database-id-from-github');
 		assert.equal(config.d1_databases[0].binding, 'DB');
 		assert.equal(config.d1_databases[0].database_name, 'ledeger-db');
-		assert.equal(config.vars.LEDGER_TIMEZONE, 'America/New_York');
+		assert.deepEqual(config.vars, { LEDGER_TIMEZONE: 'America/New_York' });
+		assert.equal(config.keep_vars, true);
 		assert.equal(config.assets.binding, 'ASSETS');
 	} finally {
 		fs.rmSync(outputDirectory, { recursive: true, force: true });
 	}
 });
-
 test('production config generation rejects missing deployment values', () => {
 	const outputDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'ledeger-production-config-'));
 	const outputPath = path.join(outputDirectory, 'wrangler.production.jsonc');
@@ -98,54 +101,6 @@ test('production config generation rejects missing deployment values', () => {
 		assert.notEqual(missingOutputValue.status, 0);
 		assert.match(missingOutputValue.stderr, /--output requires a value/);
 		assert.equal(fs.existsSync(outputPath), false);
-	} finally {
-		fs.rmSync(outputDirectory, { recursive: true, force: true });
-	}
-});
-
-test('production preparation writes the Worker secrets used by the deployment', () => {
-	const outputDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'ledeger-production-config-'));
-	const outputPath = path.join(outputDirectory, 'wrangler.production.jsonc');
-	const secretsPath = path.join(outputDirectory, 'production-secrets.json');
-
-	try {
-		const result = runNode('scripts/prepare-production-config.mjs', ['--output', outputPath, '--secrets-output', secretsPath], {
-			CLOUDFLARE_D1_DATABASE_ID: 'database-id-from-github',
-			LEDGER_TIMEZONE: 'Asia/Shanghai',
-			LEDGER_PASSWORD: 'owner password',
-			TURNSTILE_SECRET_KEY: 'turnstile-secret',
-			LEDGER_API_KEY: 'shortcut-api-key',
-		});
-		assert.equal(result.status, 0, result.stderr);
-
-		const secrets = JSON.parse(fs.readFileSync(secretsPath, 'utf8'));
-		assert.deepEqual(secrets, {
-			LEDGER_PASSWORD: 'owner password',
-			TURNSTILE_SECRET_KEY: 'turnstile-secret',
-			LEDGER_API_KEY: 'shortcut-api-key',
-		});
-	} finally {
-		fs.rmSync(outputDirectory, { recursive: true, force: true });
-	}
-});
-
-test('production preparation rejects missing required Worker secrets', () => {
-	const outputDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'ledeger-production-config-'));
-	const outputPath = path.join(outputDirectory, 'wrangler.production.jsonc');
-	const secretsPath = path.join(outputDirectory, 'production-secrets.json');
-
-	try {
-		const result = runNode('scripts/prepare-production-config.mjs', ['--output', outputPath, '--secrets-output', secretsPath], {
-			CLOUDFLARE_D1_DATABASE_ID: 'database-id-from-github',
-			LEDGER_TIMEZONE: 'Asia/Shanghai',
-			LEDGER_PASSWORD: '',
-			TURNSTILE_SECRET_KEY: 'turnstile-secret',
-		});
-
-		assert.notEqual(result.status, 0);
-		assert.match(result.stderr, /LEDGER_PASSWORD/);
-		assert.equal(fs.existsSync(outputPath), false);
-		assert.equal(fs.existsSync(secretsPath), false);
 	} finally {
 		fs.rmSync(outputDirectory, { recursive: true, force: true });
 	}
