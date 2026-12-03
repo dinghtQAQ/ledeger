@@ -67,7 +67,7 @@ Authorization: Bearer <LEDGER_API_KEY>
 
 1. 从 `main` 创建功能分支，提交代码并运行 `pnpm run check`。
 2. 创建 Pull Request，合并前确认检查通过。
-3. 合并到 `main` 后，GitHub Actions 自动运行 `.github/workflows/deploy.yml`。它会执行类型检查、测试、迁移校验和浏览器测试，再预检生产构建、应用远程 D1 migration，最后部署 Worker。
+3. 合并到 `main` 后，GitHub Actions 自动运行 `.github/workflows/deploy.yml`。它会执行类型检查、测试、迁移校验和浏览器测试，再预检生产构建、应用远程 D1 migration 并部署 Worker。如果配置了生产域名，发布后还会检查 Worker 能否查询 D1。
 4. 需要回滚时，使用 Wrangler 的版本回滚命令：
 
    ```bash
@@ -103,8 +103,11 @@ LEDGER_TIMEZONE=Asia/Shanghai
 | `CLOUDFLARE_ACCOUNT_ID` | Variable | 是 | 生产 Worker 和 D1 所在的 Cloudflare 账号 |
 | `VITE_TURNSTILE_SITE_KEY` | Variable | 是 | 构建前端时写入的 Turnstile 公钥，必须与生产域名匹配 |
 | `LEDGER_TIMEZONE` | Variable | 否 | 工资周期和日期筛选使用的时区，默认 `Asia/Shanghai` |
+| `PRODUCTION_HEALTHCHECK_ORIGIN` | Variable | 否 | 已绑定到 Worker 的 HTTPS 域名，例如 `https://ledger.example.com`。工作流发布后访问 `/health/db`，检查线上 Worker 和 D1；留空时跳过 |
 
 `CLOUDFLARE_API_TOKEN` 至少需要目标账号的 Workers Scripts 编辑、D1 编辑和账号信息读取权限。创建 D1 后在 Cloudflare 控制台或 `pnpm exec wrangler d1 create ledeger-db` 的输出里取 `database_id`，填进 GitHub Secret。
+
+生产配置显式关闭 `workers.dev`，生产域名在 Cloudflare 控制台绑定。
 
 生产 Worker 的 `Settings → Variables and Secrets` 管理运行时密钥。启用 `keep_vars` 后，部署会保留控制台已有的配置。
 

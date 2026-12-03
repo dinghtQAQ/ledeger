@@ -71,6 +71,7 @@ test('production config generation takes deployment values from the environment'
 		assert.equal(config.d1_databases[0].database_name, 'ledeger-db');
 		assert.deepEqual(config.vars, { LEDGER_TIMEZONE: 'America/New_York' });
 		assert.equal(config.keep_vars, true);
+		assert.equal(config.workers_dev, false);
 		assert.equal(config.assets.binding, 'ASSETS');
 	} finally {
 		fs.rmSync(outputDirectory, { recursive: true, force: true });
